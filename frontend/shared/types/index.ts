@@ -76,6 +76,7 @@ export interface ReceiptDraft {
 }
 
 export interface ReceiptTotals {
+  allocated_amounts?: string[]
   subtotal: string
   item_discounts: string
   order_discount: string

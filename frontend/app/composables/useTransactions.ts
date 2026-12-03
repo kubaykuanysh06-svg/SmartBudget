@@ -1,4 +1,5 @@
 import type { Transaction, TransactionCreate } from '~~/shared/types'
+import type { FamilyOperationDraft } from '~~/shared/types/family'
 
 export const useTransactions = () => {
   const api = useApi()
@@ -19,7 +20,7 @@ export const useTransactions = () => {
     }
   }
 
-  const createTransaction = async (payload: TransactionCreate) => {
+  const createTransaction = async (payload: TransactionCreate & { family?: FamilyOperationDraft }) => {
     const data = await api.fetch<Transaction>('/transactions', {
       method: 'POST',
       body: payload,

@@ -6,13 +6,14 @@ import random
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from jose import jwt
 
 from src.core.config import settings
 from tests.conftest import register_and_login
 
-TODAY = date.today()
+TODAY = datetime.now(ZoneInfo("Asia/Qyzylorda")).date()
 
 
 def upload_token(user_id: str, tag: str) -> str:

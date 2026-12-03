@@ -1,4 +1,5 @@
 export default defineNuxtRouteMiddleware(async (to) => {
+  if (to.path === '/auth/forgot-password' || to.path === '/auth/reset-password') return
   const nuxtApp = useNuxtApp()
   const publicPaths = ['/auth/login', '/auth/register']
   const isPublic = publicPaths.includes(to.path)

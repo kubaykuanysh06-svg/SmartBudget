@@ -89,6 +89,7 @@
               <p v-if="offer.trip_total !== null" class="font-medium">{{ tr('Жолды қосқанда', 'С учётом дороги', 'With travel') }} {{ money(offer.trip_total) }}</p>
               <p v-else-if="offer.condition && Number(travel) > 0 && offer.distance_km !== null" class="text-xs sb-muted">{{ tr('Акцияға қажетті сатып алудың толық сомасы белгісіз.', 'Полная стоимость покупки по акции неизвестна.', 'The full qualifying purchase cost is unknown.') }}</p>
               <UButton v-if="offer.match !== 'exact'" size="xs" variant="soft" @click="chooseProduct(offer.product)">{{ tr('Осы тауарды салыстыру', 'Сравнить этот товар', 'Compare this product') }}</UButton>
+              <UButton size="xs" variant="ghost" :to="{ path: '/family', query: { ...offer.product, tab: 'basket' } }">{{ tr('Отбасы себетіне', 'В семейную корзину', 'Add to family basket') }}</UButton>
             </div>
           </div>
         </section>

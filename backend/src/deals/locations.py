@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import os
+import re
 from time import monotonic
 
 import httpx
@@ -15,11 +16,11 @@ from src.core.config import settings
 HEADERS = {"User-Agent": "SmartBudget/1.0 (interactive retail locator)"}
 PHOTON = os.getenv("SMARTBUDGET_GEOCODER_URL", "https://photon.komoot.io/api/")
 # Comma-separated; public Overpass servers are often at capacity, so try each in turn.
-OVERPASS = [url.strip() for url in os.getenv(
-    "SMARTBUDGET_STORES_URL",
-    "https://overpass.kumi.systems/api/interpreter,https://overpass-api.de/api/interpreter,"
-    "https://overpass.private.coffee/api/interpreter",
-).split(",") if url.strip()]
+CUSTOM_OVERPASS = os.getenv("SMARTBUDGET_STORES_URL", "")
+OVERPASS = [url.strip() for url in (CUSTOM_OVERPASS or (
+    "https://overpass.private.coffee/api/interpreter,https://overpass-api.de/api/interpreter"
+)).split(",") if url.strip()]
+ASIA_OVERPASS = "https://ovp.dresel.systems/api-as/interpreter"
 ROUTE_SERVICE = os.getenv("SMARTBUDGET_ROUTE_URL", "").rstrip("/")
 CACHE: dict[tuple, tuple[float, object]] = {}
 REQUEST_LIMIT = asyncio.Semaphore(2)
@@ -62,6 +63,8 @@ CITIES = [
     ("Атырау", "Атырау", "Atyrau", 47.0945, 51.9238),
     ("Ақтау", "Актау", "Aktau", 43.6532, 51.1975),
 ]
+DISTRICT_WORDS = frozenset(("аудан", "ауданы", "район", "district"))
+ADDRESS_WORDS = DISTRICT_WORDS | frozenset("улица ул street проспект avenue даңғылы көшесі көше дом house".split())
 
 
 def distance_km(lat: float, lon: float, to_lat: float, to_lon: float) -> float:
@@ -69,6 +72,12 @@ def distance_km(lat: float, lon: float, to_lat: float, to_lon: float) -> float:
     a = math.sin((to_lat - lat) * scale / 2) ** 2
     a += math.cos(lat * scale) * math.cos(to_lat * scale) * math.sin((to_lon - lon) * scale / 2) ** 2
     return 12742 * math.asin(min(1.0, math.sqrt(a)))
+
+
+def bounds(lat: float, lon: float, radius: float) -> str:
+    span = radius / 110
+    longitude_span = span / math.cos(math.radians(lat))
+    return f"{lat - span:.4f},{lon - longitude_span:.4f},{lat + span:.4f},{lon + longitude_span:.4f}"
 
 
 async def cached_json(key: tuple, ttl: int, method: str, url: str, **options):
@@ -104,6 +113,10 @@ async def places(query: str, lang: str) -> list[dict]:
     ]
     if any(query.casefold() == name.casefold() for city in CITIES for name in city[:3]):
         return results
+    terms = re.findall(r"[^\W_]+", query.casefold())
+    district_search = bool(DISTRICT_WORDS.intersection(terms))
+    if district_search and (regional := await places_in_city(terms, lang)):
+        return regional
     try:
         data = await cached_json(("places",), 0, "GET", PHOTON,
             params={"q": query, "limit": 7, "lang": lang if lang != "kk" else "en"})
@@ -116,18 +129,69 @@ async def places(query: str, lang: str) -> list[dict]:
             results.append({"name": ", ".join(parts), "lat": lat, "lon": lon})
     except (httpx.HTTPError, ValueError, KeyError):
         pass
+    if not results and not district_search:
+        return await places_in_city(terms, lang)
     return results[:8]
+
+
+async def places_in_city(terms: list[str], lang: str) -> list[dict]:
+    for *names, lat, lon in CITIES:
+        aliases = {name.casefold() for name in names}
+        if not aliases.intersection(terms):
+            continue
+        house = next((word for word in terms if re.fullmatch(r"\d+[^\W\d_]?", word)), "")
+        text = [word for word in terms if word not in aliases and word not in ADDRESS_WORDS and word != house]
+        if not text:
+            return []
+        area = bounds(lat, lon, 18)
+        match = json.dumps(".*".join(text[:4]), ensure_ascii=False)
+        if house:
+            house_tag = json.dumps(house, ensure_ascii=False)
+            filters = f'nwr["addr:street"~{match},i]["addr:housenumber"={house_tag}]({area});'
+        else:
+            name_filter = f'[~"^name(:kk|:ru|:en)?$"~{match},i]'
+            filters = (
+                f'nwr{name_filter}["place"]({area});'
+                f'relation{name_filter}["boundary"="administrative"]({area});'
+            )
+            if not DISTRICT_WORDS.intersection(terms):
+                filters = f'way{name_filter}["highway"]({area});' + filters
+        try:
+            provider = OVERPASS[0] if CUSTOM_OVERPASS and OVERPASS else ASIA_OVERPASS
+            data = await cached_json(("address",), 0, "GET", provider, timeout=8,
+                params={"data": f"[out:json][timeout:6];({filters});out center 70;"})
+        except (httpx.HTTPError, ValueError):
+            return []
+        places_by_name = {}
+        for entry in data.get("elements", []):
+            point, tags = entry.get("center", entry), entry.get("tags", {})
+            if "lat" not in point or "lon" not in point:
+                continue
+            name = " ".join(filter(None, (tags.get("addr:street"), tags.get("addr:housenumber")))) if house else (tags.get(f"name:{lang}") or tags.get("name", ""))
+            if name:
+                places_by_name.setdefault(name, {"name": name, "lat": point["lat"], "lon": point["lon"]})
+        qualifiers = ADDRESS_WORDS.intersection(terms)
+        return sorted(places_by_name.values(), key=lambda place: (
+            not qualifiers.intersection(re.findall(r"[^\W_]+", place["name"].casefold())),
+            distance_km(lat, lon, place["lat"], place["lon"]),
+        ))[:8]
+    return []
 
 
 async def nearby(lat: float, lon: float, radius: float) -> dict:
     lat_key, lon_key = round(lat, 3), round(lon, 3)
-    meters = round(radius * 1000 + 200)
-    query = (f'[out:json][timeout:9];nwr(around:{meters},{lat_key},{lon_key})'
-             '["shop"~"^(supermarket|convenience|grocery|discount|mall)$"]["name"];out center 400;')
+    near_kazakhstan = 40 <= lat <= 56 and 45 <= lon <= 90
+    if near_kazakhstan:
+        area = bounds(lat_key, lon_key, radius + 0.2)
+    else:
+        area = f"around:{round(radius * 1000 + 200)},{lat_key},{lon_key}"
+    query = ('[out:json][timeout:6];nwr["shop"~"^(supermarket|convenience|grocery|discount|mall)$"]["name"]'
+             f'({area});out center 400;')
     data = None
-    for url in OVERPASS:
+    sources = [ASIA_OVERPASS, *OVERPASS] if near_kazakhstan and not CUSTOM_OVERPASS else OVERPASS
+    for url in sources:
         try:
-            data = await cached_json(("stores", lat_key, lon_key, radius), 1800, "POST", url, timeout=5, data={"data": query})
+            data = await cached_json(("stores", lat_key, lon_key, radius), 1800, "GET", url, timeout=7, params={"data": query})
             break
         except (httpx.HTTPError, ValueError):
             continue

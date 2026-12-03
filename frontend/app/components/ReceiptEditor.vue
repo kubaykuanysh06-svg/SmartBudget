@@ -86,7 +86,7 @@
                   </td>
                   <td v-if="readOnly" class="p-2 whitespace-nowrap tabular-nums">{{ money(item.allocated_amount) }}</td>
                   <td v-else class="p-2">
-                    <UButton color="gray" variant="ghost" size="xs" icon="i-heroicons-x-mark" type="button" :aria-label="tr(`${index + 1}-жолды алып тастау`, `Удалить строку ${index + 1}`, `Remove line ${index + 1}`)" @click="items.splice(index, 1)" />
+                    <UButton color="gray" variant="ghost" size="xs" icon="i-heroicons-x-mark" type="button" :aria-label="tr(`${index + 1}-жолды алып тастау`, `Удалить строку ${index + 1}`, `Remove line ${index + 1}`)" @click="removeItem(index)" />
                   </td>
                 </tr>
                 <tr>
@@ -101,6 +101,7 @@
                       </div>
                     </details>
                     <NuxtLink v-if="readOnly" :to="comparisonLink(item)" class="mt-1 inline-block text-xs font-medium text-primary-600 underline dark:text-primary-400" @click="close(false)">{{ tr('Бағаны салыстыру', 'Сравнить цены', 'Compare prices') }}</NuxtLink>
+                    <NuxtLink v-if="readOnly && family?.family" :to="{ path: '/family', query: { ...comparisonLink(item).query, tab: 'basket' } }" class="ms-3 text-xs font-medium text-primary-600 underline dark:text-primary-400" @click="close(false)">{{ tr('Отбасы себетіне', 'В семейную корзину', 'Add to family basket') }}</NuxtLink>
                   </td>
                 </tr>
                 </template>
@@ -137,6 +138,10 @@
           <span>{{ t('Чектегі төленген соманы растаймын. Айырма тауар сомаларына сай санаттарға бөлінеді.') }}</span>
         </label>
 
+        <FamilySplitEditor v-if="family?.family && (!readOnly || familyDraft.scope !== 'private')" v-model="familyDraft" :members="family.members || []" :viewer="family.viewer_id || ''" :lines="splitRows" :disabled="readOnly || busy || splitLoading" />
+        <NuxtLink v-if="duplicateFamilyReceipt" :to="{ path: '/family', query: { tab: 'analytics', operation: duplicateFamilyReceipt } }" class="inline-block text-sm text-primary-600 underline dark:text-primary-400" @click="close(false)">
+          {{ tr('Отбасында сақталған чекті ашу', 'Открыть чек, сохранённый семьёй', 'Open the saved family receipt') }}
+        </NuxtLink>
         <p v-if="!readOnly && !busy && saveBlocker" id="receipt-save-blocker" class="text-sm text-amber-700 dark:text-amber-300" aria-live="polite">{{ saveBlocker }}</p>
         <div class="flex justify-end gap-2">
           <UButton v-if="readOnly" type="button" color="primary" variant="soft" :label="t('Өңдеу')" @click="readOnly = false" />
@@ -151,11 +156,18 @@
 import type {
   Category, ExtractedReceipt, ReceiptDraft, ReceiptLine, ReceiptTotals, SavedReceipt, Transaction,
 } from '~~/shared/types'
+import type { FamilyOperation, FamilyOverview, SplitDraft } from '~~/shared/types/family'
 
 const props = defineProps<{ categories: Category[]; transaction?: Transaction | null; file?: File | null }>()
 const emit = defineEmits<{ close: []; saved: [transaction: Transaction] }>()
 const api = useApi()
 const { tr, money, t, categoryLabel } = useLanguage()
+const familyApi = useFamily()
+const family = ref<FamilyOverview | null>(null)
+const familyDraft = ref(emptyFamilyOperation())
+const familyDetail = ref<FamilyOperation | null>(null)
+const splitLoading = ref(false)
+const duplicateFamilyReceipt = ref<string>()
 const revision = useState('receipt-revision', () => 0)
 const busy = ref(false)
 const draftReady = ref(false)
@@ -226,6 +238,19 @@ function editableLine(line?: Partial<ReceiptLine>, uncertain: string[] = []) {
 }
 
 const items = ref<ReturnType<typeof editableLine>[]>([])
+const splitRows = computed(() => items.value.map((line, index) => ({
+  name: line.name, amount: (readOnly.value ? line.allocated_amount : totals.value?.allocated_amounts?.[index]) || '',
+  allocation: familyDetail.value?.items[index]?.allocation,
+})))
+function removeItem(index: number) {
+  items.value.splice(index, 1)
+  const adjusted: Record<number, SplitDraft> = {}
+  for (const [key, split] of Object.entries(familyDraft.value.lines)) {
+    const position = Number(key)
+    if (position !== index) adjusted[position > index ? position - 1 : position] = split
+  }
+  familyDraft.value = { ...familyDraft.value, lines: adjusted }
+}
 const title = computed(() => readOnly.value ? t('Чек мәліметтері') : current.value ? t('Чекті өңдеу') : t('Чек жүктеу'))
 const hasUncertainty = computed(() => headerUncertain.value.length > 0 || items.value.some(item => item.uncertain.length > 0))
 const hasDifference = computed(() => Number(totals.value?.difference || 0) !== 0)
@@ -242,7 +267,7 @@ const saveBlocker = computed(() => {
   if (hasDifference.value && !confirmedPaid.value) return t('Айырманы түзетіңіз немесе төленген соманы растаңыз.')
   return ''
 })
-const canSave = computed(() => !busy.value && !saveBlocker.value)
+const canSave = computed(() => !busy.value && !splitLoading.value && !saveBlocker.value)
 const payload = computed<ReceiptDraft>(() => ({
   merchant: form.merchant.trim(),
   branch: form.branch.trim(), branch_address: form.branch_address.trim(),
@@ -318,6 +343,22 @@ function loadSaved(transaction: Transaction, message = '') {
   }))
   totals.value = receipt.totals
   confirmedPaid.value = receipt.confirm_paid
+  if (family.value?.family) void loadFamilySplit(transaction.id)
+}
+
+async function loadFamilySplit(id: string) {
+  splitLoading.value = true
+  try {
+    const detail = await familyApi.operation(id)
+    if (current.value?.id === id) {
+      familyDetail.value = detail
+      familyDraft.value = familyOperationDraft(detail)
+    }
+  } catch {
+    if (current.value?.id === id) familyDetail.value = null
+  } finally {
+    if (current.value?.id === id) splitLoading.value = false
+  }
 }
 
 function loadExtraction(extraction: ExtractedReceipt) {
@@ -434,17 +475,25 @@ async function save() {
   if (!canSave.value || readOnly.value) return
   busy.value = true
   error.value = ''
-  const body = { ...payload.value, confirm_paid: confirmedPaid.value }
+  duplicateFamilyReceipt.value = undefined
+  const body = { ...payload.value, confirm_paid: confirmedPaid.value,
+    family: family.value?.family && (!current.value || familyDetail.value) ? familyDraft.value : undefined,
+  }
   try {
     const result = await api.fetch<{ transaction: Transaction; duplicate: boolean }>(
       current.value ? `/receipts/${current.value.id}` : '/receipts',
       current.value ? { method: 'PUT', body } : { method: 'POST', body: { ...body, upload_token: uploadToken.value } },
     )
     loadSaved(result.transaction, result.duplicate ? t('Бұл чек бұрын сақталған. Бар операция ашылды.') : t('Чек сақталды. Шығыс пен бюджет есебі жаңартылды.'))
-    if (!result.duplicate) revision.value++
+    if (!result.duplicate) { revision.value++; familyApi.refreshFamily() }
     emit('saved', result.transaction)
   } catch (failure) {
-    error.value = t(formatApiError(failure, t('Чекті сақтау мүмкін болмады.')))
+    duplicateFamilyReceipt.value = familyApi.duplicateId(failure)
+    error.value = duplicateFamilyReceipt.value
+      ? tr('Бұл чек отбасында сақталған.', 'Этот чек уже сохранён в семье.', 'This receipt is already saved in the family.')
+      : body.family?.scope === 'shared' && [400, 422].includes(getErrorStatus(failure) || 0)
+        ? tr('Бөлуді тексеріңіз. Үлестер тауар сомасынан аспауы керек.', 'Проверьте распределение. Доли не должны превышать сумму строки.', 'Check the split. Shares must fit within each line total.')
+        : t(formatApiError(failure, t('Чекті сақтау мүмкін болмады.')))
   } finally {
     busy.value = false
   }
@@ -452,6 +501,10 @@ async function save() {
 
 if (props.transaction) loadSaved(props.transaction)
 onMounted(() => {
+  void familyApi.loadFamily().then(data => {
+    family.value = data
+    if (data.family && current.value) void loadFamilySplit(current.value.id)
+  }).catch(() => {})
   if (props.file) void uploadFile(props.file)
 })
 </script>

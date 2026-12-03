@@ -28,7 +28,10 @@
             SmartBudget
           </NuxtLink>
         </div>
-        <ClientOnly><ThemeToggle /></ClientOnly>
+        <div class="flex items-center gap-2">
+          <USelect v-model="language" :options="languages" size="sm" :aria-label="tr('Интерфейс тілі', 'Язык интерфейса', 'Interface language')" />
+          <ClientOnly><ThemeToggle /></ClientOnly>
+        </div>
       </div>
       <div class="sb-auth-card sb-panel my-7"><slot /></div>
     </main>
@@ -36,10 +39,11 @@
 </template>
 
 <script setup lang="ts">
-const { t } = useLanguage()
-const features = [
+const { t, tr, language } = useLanguage()
+const languages = [{ value: 'kk', label: 'Қазақша' }, { value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }]
+const features = computed(() => [
   { label: t('Фото және PDF чектер'), icon: 'i-heroicons-document-text' },
   { label: t('Санаттарға бөлінген шығыс'), icon: 'i-heroicons-chart-pie' },
   { label: t('Жеке бюджет лимиттері'), icon: 'i-heroicons-adjustments-horizontal' },
-]
+])
 </script>

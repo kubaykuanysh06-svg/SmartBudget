@@ -44,14 +44,15 @@ async def get_current_user(
         token_type: str | None = payload.get("type")
         if user_id is None or token_type != "access":
             raise credentials_exc
-    except JWTError:
+        user_uuid = UUID(user_id)
+    except (JWTError, ValueError, TypeError, AttributeError):
         raise credentials_exc
 
     # Lazy import to avoid circular dependency at module level
     from src.auth.models import User
 
-    result = await db.execute(select(User).where(User.id == UUID(user_id)))
+    result = await db.execute(select(User).where(User.id == user_uuid))
     user = result.scalar_one_or_none()
-    if user is None:
+    if user is None or payload.get("ver", 0) != user.auth_version:
         raise credentials_exc
     return user

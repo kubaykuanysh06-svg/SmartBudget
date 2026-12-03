@@ -92,6 +92,7 @@ class ReceiptTotals(BaseModel):
     paid: Decimal | None
     difference: Decimal | None
     line_amounts: list[Decimal]
+    allocated_amounts: list[Decimal] = Field(default_factory=list)
 
 
 class ReceiptResult(BaseModel):

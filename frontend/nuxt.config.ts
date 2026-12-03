@@ -46,6 +46,10 @@ export default defineNuxtConfig({
     },
   },
 
+  routeRules: {
+    '/auth/reset-password': { headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
+  },
+
   typescript: {
     strict: true,
   },

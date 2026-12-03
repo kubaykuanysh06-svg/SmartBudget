@@ -15,6 +15,8 @@
       />
     </div>
 
+    <UButton to="/family" variant="soft" icon="i-heroicons-user-group">{{ tr('Ортақ отбасы бюджеті', 'Общий семейный бюджет', 'Shared family budget') }}</UButton>
+
     <!-- Summary Strip when budgets exist -->
     <div v-if="budgets.budgets.value.length > 0" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
       <UCard>
@@ -178,7 +180,7 @@
 import dayjs from 'dayjs'
 import type { BudgetStatus, CategoryTree } from '~~/shared/types'
 
-const { t, categoryLabel } = useLanguage()
+const { t, tr, categoryLabel } = useLanguage()
 const budgets = useBudgets()
 const analytics = useAnalytics()
 const api = useApi()

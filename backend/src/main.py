@@ -16,6 +16,7 @@ from src.categories.router import router as categories_router
 from src.core.config import settings
 from src.deals.router import router as deals_router
 from src.deals.shopping_router import router as shopping_router
+from src.family.router import router as family_router
 from src.transactions.receipt_router import router as receipt_router
 from src.transactions.router import router as transactions_router
 
@@ -55,6 +56,7 @@ app.include_router(analytics_router, prefix="/api")
 app.include_router(ai_router, prefix="/api")
 app.include_router(deals_router, prefix="/api")
 app.include_router(shopping_router, prefix="/api")
+app.include_router(family_router, prefix="/api")
 
 
 @app.get("/health", tags=["health"])

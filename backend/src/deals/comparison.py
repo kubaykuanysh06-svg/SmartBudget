@@ -24,6 +24,7 @@ from src.deals.catalog_models import (
 from src.deals.catalog_models import Product as ProductRow
 from src.deals.locations import cached_json, distance_km
 from src.transactions.models import Transaction
+from src.family.models import Operation
 from src.transactions.receipt_insights import (
     Product,
     match_quality,
@@ -113,6 +114,7 @@ def score(offers: list[dict], unit: str, cost_per_km: Decimal, allow_conditions:
 
 async def observations(
     db: AsyncSession, user_id: UUID, query: str, search_barcode: str, reference: Product | None,
+    family_id: UUID | None = None,
 ) -> list[tuple]:
     """Load the user's own observations and public retailer observations."""
     statement = (
@@ -124,10 +126,14 @@ async def observations(
         .join(RetailChain, RetailChain.id == StoreBranch.chain_id)
         .outerjoin(ReceiptItem, ReceiptItem.id == PriceObservation.receipt_item_id)
         .outerjoin(Transaction, Transaction.id == ReceiptItem.transaction_id)
-        .where(or_(ReceiptItem.user_id == user_id, and_(
-            PriceObservation.source_kind == "catalog", PriceObservation.receipt_item_id.is_(None),
-        )))
     )
+    visible = or_(ReceiptItem.user_id == user_id, and_(
+        PriceObservation.source_kind == "catalog", PriceObservation.receipt_item_id.is_(None),
+    ))
+    if family_id is not None:
+        statement = statement.outerjoin(Operation, Operation.transaction_id == ReceiptItem.transaction_id)
+        visible = or_(visible, Operation.family_id == family_id)
+    statement = statement.where(visible)
     barcode = reference.barcode if reference is not None else search_barcode
     text = f"{reference.name} {reference.brand}" if reference is not None else query
     # Normalized words hold only letters and digits; drop "_" so LIKE has no wildcard.
@@ -147,7 +153,7 @@ async def observations(
 async def compare(
     db: AsyncSession, user_id: UUID, query: str, reference: Product | None,
     lat: float | None, lon: float | None, radius: float, cost_per_km: Decimal, allow_conditions: bool,
-    branches: list[dict],
+    branches: list[dict], *, family_id: UUID | None = None,
 ) -> dict:
     catalog, has_catalog = await load_catalog()
     current_day = datetime.now(ZoneInfo("Asia/Qyzylorda")).date()
@@ -217,7 +223,7 @@ async def compare(
             record.source_name, "catalog", str(record.source_url), record.available,
             (record.lat, record.lon) if record.lat is not None and record.lon is not None else None)
     for observation, product_row, branch_row, chain_name, owner, tx_id, raw_item in await observations(
-        db, user_id, query, search_barcode, reference,
+        db, user_id, query, search_barcode, reference, family_id,
     ):
         coordinates = (branch_row.lat, branch_row.lon) if branch_row.lat is not None and branch_row.lon is not None else None
         product = product_from_item(raw_item) if raw_item else identity_from_row(product_row)

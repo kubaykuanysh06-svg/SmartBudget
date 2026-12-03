@@ -9,21 +9,32 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.dependencies import get_current_user, get_db
+from src.family import services as family
+from src.family.schemas import OperationDraft
 from src.transactions import schemas, services
 from src.transactions.models import TransactionType
+from src.transactions.repositories import get_by_id
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
 
+class FamilyTransactionCreate(schemas.TransactionCreate):
+    family: OperationDraft | None = None
+
+
 @router.post("", response_model=schemas.TransactionResponse, status_code=201)
 async def create_transaction(
-    body: schemas.TransactionCreate,
+    body: FamilyTransactionCreate,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    return await services.create_transaction(
-        db, current_user.id, body.model_dump()
+    result = await services.create_transaction(
+        db, current_user.id, body.model_dump(exclude={"family"})
     )
+    if body.family is not None:
+        row = await get_by_id(db, result.id, current_user.id, for_update=True)
+        await family.save_operation(db, current_user.id, row, body.family)
+    return result
 
 
 @router.get("", response_model=schemas.PaginatedTransactions)
@@ -64,9 +75,14 @@ async def update_transaction(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    return await services.update_transaction(
+    row = await get_by_id(db, transaction_id, current_user.id, for_update=True)
+    previous = family.items_and_amounts(row) if row else []
+    previous_type = row.type if row else None
+    result = await services.update_transaction(
         db, transaction_id, current_user.id, body.model_dump(exclude_unset=True)
     )
+    await family.reconcile(db, row, previous, previous_type)
+    return result
 
 
 @router.delete("/{transaction_id}", status_code=204)

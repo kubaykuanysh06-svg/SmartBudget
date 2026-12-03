@@ -125,6 +125,8 @@
               </p>
               <p class="text-[11px] text-slate-400 tabular-nums">{{ item.transaction_date }}</p>
             </div>
+            <UButton v-if="family?.family" color="gray" variant="ghost" icon="i-heroicons-user-group" size="xs"
+              :aria-label="tr('Отбасылық бөлісу', 'Семейный доступ', 'Family sharing')" @click="familyOperationId = item.id" />
             <UButton
               color="gray"
               variant="ghost"
@@ -137,6 +139,8 @@
         </div>
       </div>
     </UCard>
+
+    <FamilyOperationDialog v-if="familyOperationId && family?.family" :id="familyOperationId" :family="family" @close="familyOperationId = ''" />
 
     <ReceiptEditor
       v-if="receiptOpen"
@@ -233,6 +237,9 @@
           </div>
         </div>
 
+        <FamilySplitEditor v-if="family?.family" v-model="operationFamily" :members="family.members || []" :viewer="family.viewer_id || ''"
+          :lines="newForm.type === 'expense' ? [{ name: newForm.description, amount: String(newForm.amount) }] : []" :disabled="isSubmitting" />
+
         <div
           v-if="formError"
           role="alert"
@@ -254,8 +261,14 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import type { CategoryTree, Transaction, TransactionType } from '~~/shared/types'
+import type { FamilyOverview } from '~~/shared/types/family'
 
-const { t, categoryLabel, descriptionLabel } = useLanguage()
+const { t, tr, categoryLabel, descriptionLabel } = useLanguage()
+const familyApi = useFamily()
+const family = ref<FamilyOverview | null>(null)
+const operationFamily = ref(emptyFamilyOperation())
+const familyOperationId = ref('')
+onMounted(() => { void familyApi.loadFamily().then(value => { family.value = value }).catch(() => {}) })
 const route = useRoute()
 const router = useRouter()
 const transactions = useTransactions()
@@ -304,6 +317,7 @@ const resetFilters = () => {
 
 const openModal = () => {
   formError.value = ''
+  operationFamily.value = emptyFamilyOperation()
   isModalOpen.value = true
 }
 
@@ -413,6 +427,7 @@ const handleDelete = async (id: string) => {
   if (confirm(t('Бұл операцияны өшіруді растайсыз ба?'))) {
     await transactions.deleteTransaction(id)
     revision.value++
+    familyApi.refreshFamily()
   }
 }
 
@@ -442,8 +457,10 @@ const handleSubmit = async () => {
       merchant: newForm.value.merchant.trim() || null,
       category_id: newForm.value.category_id || null,
       transaction_date: newForm.value.transaction_date,
+      family: family.value?.family ? operationFamily.value : undefined,
     })
     isModalOpen.value = false
+    familyApi.refreshFamily()
     newForm.value.amount = ''
     newForm.value.description = ''
     newForm.value.merchant = ''

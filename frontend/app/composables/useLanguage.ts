@@ -10,7 +10,11 @@ export function useLanguage() {
     get: () => selected.value,
     set: value => { selected.value = value; saved.value = value },
   })
-  const locale = computed(() => ({ kk: 'kk-KZ', ru: 'ru-KZ', en: 'en-GB' })[language.value])
+  // Locale for Intl number formatting. Some Chromium builds report "kk" as supported but format it
+  // like English ("₸ 1,234.5"), while Node formats "1 234,5 ₸", which breaks SSR hydration.
+  // Kazakh and Russian (Kazakhstan) share separators and the ₸ position, so Kazakh uses ru-KZ here;
+  // Kazakh dates are formatted separately by formatKzDate / formatKzMonth.
+  const locale = computed(() => ({ kk: 'ru-KZ', ru: 'ru-KZ', en: 'en-GB' })[language.value])
   const tr = (kk: string, ru: string, en: string) => ({ kk, ru, en })[language.value]
   const t = (label: string) => language.value === 'kk' ? label : messages[label]?.[language.value === 'ru' ? 0 : 1] || label
   const tenge = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }))

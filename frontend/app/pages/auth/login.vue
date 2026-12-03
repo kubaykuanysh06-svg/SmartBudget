@@ -9,6 +9,10 @@
       </p>
     </div>
 
+    <p v-if="resetSuccess" role="status" class="rounded-lg bg-primary-500/10 px-3 py-2 text-sm">
+      {{ tr('Құпиясөз жаңартылды. Жаңа құпиясөзбен кіріңіз.', 'Пароль обновлён. Войдите с новым паролем.', 'Your password was updated. Sign in with your new password.') }}
+    </p>
+
     <form class="space-y-4" @submit.prevent="handleLogin">
       <div>
         <label for="login-email" class="block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 mb-1.5">
@@ -40,6 +44,9 @@
           placeholder="••••••••"
           required
         />
+        <NuxtLink to="/auth/forgot-password" class="sb-text-link mt-2 inline-block text-sm">
+          {{ tr('Құпиясөзді ұмыттыңыз ба?', 'Забыли пароль?', 'Forgot your password?') }}
+        </NuxtLink>
       </div>
 
       <div
@@ -76,7 +83,10 @@ definePageMeta({
   layout: 'auth',
 })
 
-const { t } = useLanguage()
+const { t, tr } = useLanguage()
+const resetNotice = useState('password-reset-success', () => false)
+const resetSuccess = resetNotice.value
+resetNotice.value = false
 const auth = useAuth()
 const email = ref('')
 const password = ref('')

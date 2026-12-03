@@ -113,6 +113,24 @@ docker compose ps
 используется `gemini-3.5-flash-lite`. Регистрация, операции, бюджеты и статистика
 доступны без ключа Gemini.
 
+### Восстановление пароля по электронной почте
+
+Письма отправляет сервис `worker`. Укажите параметры в серверном `backend/.env` для API и worker. Используйте действующий HTTPS-адрес SmartBudget и подтверждённый адрес отправителя.
+
+```dotenv
+PASSWORD_RESET_BASE_URL=https://budget.example.com
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_FROM_EMAIL=notifications@example.com
+SMTP_USERNAME=notifications@example.com
+SMTP_PASSWORD=provider-issued-smtp-credential
+```
+
+Для SMTP с шифрованием от момента подключения задайте `SMTP_SECURITY=ssl` и порт провайдера. Для доверенного SMTP-реле без логина оставьте `SMTP_USERNAME` и `SMTP_PASSWORD` пустыми. Если отправитель использует Gmail, параметры и требования указаны в [инструкции Google Workspace](https://knowledge.workspace.google.com/admin/gmail/send-email-from-a-printer-scanner-or-app?hl=en).
+
+После настройки выполните `docker compose up -d --build backend worker frontend`. API применит миграцию `0006`, а worker начнёт обрабатывать очередь. Если `SMTP_HOST` пуст, форма показывает одинаковое сообщение о недоступности отправки для всех адресов и запросы в очередь не попадают. После подключения SMTP оформите новый запрос со своего зарегистрированного адреса. Храните SMTP-пароль на сервере вне репозитория.
+
 ### Источники для карты и сравнения цен
 
 - Карта и список филиалов используют OpenStreetMap. Поиск адресов работает через Photon.

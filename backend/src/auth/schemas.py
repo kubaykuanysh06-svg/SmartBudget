@@ -4,22 +4,26 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator, model_validator
+
+
+def validate_password_bytes(value: str) -> str:
+    if len(value.encode("utf-8")) > 72:
+        raise ValueError("Password must be at most 72 UTF-8 bytes")
+    return value
+
+
+NewPassword = Annotated[str, Field(min_length=8, max_length=128), AfterValidator(validate_password_bytes)]
+Language = Literal["kk", "ru", "en"]
 
 
 class UserCreate(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: NewPassword
     name: str = Field(min_length=1, max_length=255)
     currency: str = Field(default="KZT", min_length=3, max_length=3)
-
-    @field_validator("password")
-    @classmethod
-    def _validate_password_bytes(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("Password must be at most 72 UTF-8 bytes")
-        return value
 
     @field_validator("currency")
     @classmethod
@@ -69,3 +73,23 @@ class TokenResponse(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+    language: Language = "kk"
+
+
+class PasswordResetToken(BaseModel):
+    token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+class PasswordResetConfirm(PasswordResetToken):
+    password: NewPassword
+    password_confirmation: str = Field(max_length=128)
+
+    @model_validator(mode="after")
+    def check_confirmation(self):
+        if self.password != self.password_confirmation:
+            raise ValueError("Passwords must match")
+        return self

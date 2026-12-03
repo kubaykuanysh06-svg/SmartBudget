@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import httpx
@@ -12,9 +12,8 @@ from sqlalchemy import func, select
 from src.deals import comparison, locations
 from src.deals.catalog_models import PriceObservation, ReceiptItem, StoreBranch
 from tests.conftest import register_and_login
-from tests.test_receipt_insights import milk, new_brand, reference_for, save_receipt
+from tests.test_receipt_insights import TODAY, milk, new_brand, reference_for, save_receipt
 
-TODAY = date.today()
 CENTER = (44.8488, 65.4823)  # Kyzylorda
 
 
@@ -151,6 +150,21 @@ async def test_manual_city_works_without_geolocation_or_network(client, fake_map
     res = await client.get("/api/shopping/places", params={"query": "Абай даңғылы 10", "lang": "kk"},
                            headers=auth["headers"])
     assert res.status_code == 200 and res.json() == []
+
+
+async def test_manual_address_uses_regional_map_when_geocoder_is_unavailable(client, monkeypatch):
+    auth = await register_and_login(client, "Address")
+
+    async def fake_json(key, ttl, method, url, **options):
+        if key[0] == "places":
+            raise httpx.ConnectError("offline in tests")
+        assert key[0] == "address" and '"addr:housenumber"="10"' in options["params"]["data"]
+        return {"elements": [osm_store(10, "Magnum", 43.24, 76.89, "Абай", "10")]}
+
+    monkeypatch.setattr(locations, "cached_json", fake_json)
+    response = await client.get("/api/shopping/places", params={"query": "Алматы Абай 10", "lang": "kk"},
+                                headers=auth["headers"])
+    assert response.status_code == 200 and response.json() == [{"name": "Абай 10", "lat": 43.24, "lon": 76.89}]
 
 
 async def test_route_is_null_without_a_route_service(client):

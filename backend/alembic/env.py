@@ -11,7 +11,7 @@ from src.core.config import settings
 from src.core.database import Base
 
 # Import all models to ensure metadata is populated
-from src.auth.models import User  # noqa
+from src.auth.models import PasswordReset, User  # noqa
 from src.categories.models import Category  # noqa
 from src.transactions.models import Transaction, RecurringTransaction  # noqa
 from src.budgets.models import Budget  # noqa
@@ -20,6 +20,7 @@ from src.deals.catalog_models import (  # noqa
     PriceObservation, Product, ReceiptItem, RetailChain, StoreBranch,
 )
 from src.ai.models import AiInsight  # noqa
+from src.family import models as family_models  # noqa: F401
 
 config = context.config
 

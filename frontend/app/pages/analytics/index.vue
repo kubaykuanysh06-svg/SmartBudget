@@ -26,6 +26,8 @@
       </div>
     </div>
 
+    <UButton :to="{ path: '/family', query: { tab: 'analytics' } }" variant="soft" icon="i-heroicons-user-group">{{ tr('Отбасылық аналитика', 'Семейная аналитика', 'Family analytics') }}</UButton>
+
     <!-- KPI Summary Cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
       <UCard>
@@ -132,7 +134,7 @@
 import dayjs from 'dayjs'
 import type { CategoryBreakdown, TrendPoint } from '~~/shared/types'
 
-const { t, categoryLabel, monthLabel } = useLanguage()
+const { t, tr, categoryLabel, monthLabel } = useLanguage()
 const analytics = useAnalytics()
 const route = useRoute()
 type AnalyticsPeriod = 'month' | '3months' | 'year' | 'receipt-month'

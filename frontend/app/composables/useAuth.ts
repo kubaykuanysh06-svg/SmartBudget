@@ -70,11 +70,15 @@ export const useAuth = () => {
     return data
   }
 
-  const logout = () => {
+  const clearSession = () => {
     token.value = null
     refreshToken.value = null
     user.value = null
     clearCachedUserData()
+  }
+
+  const logout = () => {
+    clearSession()
     navigateTo('/auth/login')
   }
 
@@ -86,6 +90,7 @@ export const useAuth = () => {
     login,
     register,
     updateProfile,
+    clearSession,
     logout,
   }
 }

@@ -107,7 +107,7 @@
 </template>
 
 <script setup lang="ts">
-const { t } = useLanguage()
+const { t, tr } = useLanguage()
 const route = useRoute()
 const auth = useAuth()
 const isMobileMenuOpen = ref(false)
@@ -124,6 +124,7 @@ const navGroups = computed(() => [
   {
     title: t('Құралдар'),
     items: [
+      { label: tr('Отбасы', 'Семья', 'Family'), path: '/family', icon: 'i-heroicons-user-group' },
       { label: t('Жеңілдіктер'), path: '/deals', icon: 'i-heroicons-tag' },
       { label: t('ЖИ көмекші'), path: '/ai', icon: 'i-heroicons-sparkles' },
       { label: t('Баптаулар'), path: '/settings', icon: 'i-heroicons-cog-6-tooth' },
